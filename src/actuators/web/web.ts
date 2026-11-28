@@ -207,7 +207,11 @@ export class WebActuator {
   identify(): { target: WebTarget; url: string } {
     const url = this.page.url();
     if (!/^https?:\/\//i.test(url))
-      throw new BlindfillError('ACTUATOR', 'the page is not an http(s) page; navigate first');
+      throw new BlindfillError(
+        'ACTUATOR',
+        'the selected tab is not an http(s) page (without --page blindfill uses the last http(s) tab); ' +
+          'pass --url <page> (reuses an open tab at that address) or --page <n> from `blindfill page list`',
+      );
     return { target: { kind: 'web', origin: new URL(url).origin }, url };
   }
 

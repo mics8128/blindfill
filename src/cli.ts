@@ -82,6 +82,7 @@ Options:
   --submit / --no-submit                         --cdp <url>      attach to a loopback CDP endpoint
   --expect-url <s>   success if URL contains s   --expect-selector <css>  --fail-selector <css>
   --headless         (session start / login)    --backend <id>   override the configured backend
+  --page <n>         use tab n of \`page list\` (default: the last http(s) tab; --url reuses a tab at that address)
   --fixture          (backend selftest) use the built-in fake runner
   -h, --help   -v, --version
 
