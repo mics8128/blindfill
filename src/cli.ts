@@ -68,7 +68,11 @@ Commands:
                               open pages (origin+path), planned fields, structural diagnosis, outcome evidence
   profile init|validate|login login recipes: init <name> --item id --origin o --rule id; validate <name>;
                               login <name> [--check|--diagnose] [--submit] [--page n] [--revision sha]
-  session start|stop|status   manage the local Chromium session
+  session start|stop|status   start blindfill's own Chromium (--executable path, --headed), stop it, show it
+  session attach              use a browser that is already running instead: --endpoint <loopback CDP or ws URL>,
+                              --endpoint-file <json>, --browser chromium-cdp|firefox-connect|ego-cli (Firefox and
+                              Camoufox: firefox-connect). Set web.endpoint / web.endpointFile in the config so that
+                              login, fill etc. connect without flags. See docs/browsers.md
   mcp                         run the MCP server on stdio
 
 Options:

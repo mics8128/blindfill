@@ -155,7 +155,10 @@ export async function startSession(
     ...(process.env.BLINDFILL_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
     'about:blank',
   ];
-  const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
+  // Chromium's own stderr is the only place the launch failure reason appears
+  const errFd = openSync(join(dir, 'chromium-stderr.log'), 'w', 0o600);
+  const child = spawn(exe, args, { detached: true, stdio: ['ignore', 'ignore', errFd] });
+  closeSync(errFd);
   child.unref();
   let port = 0;
   for (let i = 0; i < 100 && !port; i++) {
@@ -172,8 +175,24 @@ export async function startSession(
     } catch {
       /* ignore */
     }
+    let reason = '';
+    try {
+      const log = readFileSync(join(dir, 'chromium-stderr.log'), 'utf8');
+      reason = (log.split('\n').find((l) => l.includes('FATAL')) ?? log.trim().split('\n').pop() ?? '').slice(
+        0,
+        400,
+      );
+    } catch {
+      /* no log */
+    }
     rmSync(dir, { recursive: true, force: true });
-    throw new BlindfillError('ACTUATOR', 'Chromium did not expose a debugging port');
+    const hint = reason.includes('No usable sandbox')
+      ? ' Set BLINDFILL_NO_SANDBOX=1, or attach to a browser that is already running.'
+      : ' To use a browser that is already running (Chrome, Firefox, Camoufox), use `blindfill session attach` or web.endpoint / web.endpointFile in the config (docs/browsers.md).';
+    throw new BlindfillError(
+      'ACTUATOR',
+      `Chromium did not expose a debugging port${reason ? `: ${reason}` : ''}.${hint}`,
+    );
   }
   const s: SessionFile = {
     cdp: `http://127.0.0.1:${port}`,
