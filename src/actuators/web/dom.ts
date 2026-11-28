@@ -113,6 +113,16 @@ const SUBMIT_CHECK_SRC = String.raw`(e, a) => {
   return { code: 'ok', action };
 }`;
 
+/** Something else (a cookie or consent banner) sits on the control's centre, so a click would land on it. */
+const COVERED_SRC = String.raw`(e) => {
+  const r = e.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
+  const root = e.getRootNode();
+  const hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
+  return !!hit && hit !== e && !e.contains(hit);
+}`;
+
 /** Rule-less fill: the form owner of a field (null when formless). */
 const FORM_OF_SRC = String.raw`(el) => el.form || null`;
 
@@ -208,6 +218,7 @@ export const SUBMIT_CHECK =
   mk<(e: any, a: { group: any; native: boolean; kind: string; pending: boolean; outside: boolean }) => any>(
     SUBMIT_CHECK_SRC,
   );
+export const COVERED = mk<(e: any) => boolean>(COVERED_SRC);
 export const FORM_OF = mk<(el: any) => any>(FORM_OF_SRC);
 /** resolved action URL; the prototype getter, since a control named "action" would shadow g.action */
 export const FORM_ACTION = mk<(g: any) => string>(

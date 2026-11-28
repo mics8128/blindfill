@@ -1,4 +1,5 @@
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { AndroidActuator, type PhoneRequest } from './actuators/android/index.js';
 import { bwCredentialId, credentialIdBase64, type BwFido2Credential } from './backends/bwmap.js';
 import type { Backend, ItemPatch } from './backends/spi.js';
@@ -676,39 +677,44 @@ export class Engine {
     return { ...parsed, rules: [...parsed.rules, ...local] };
   }
 
-  /** Pick the rule for this page. Login rules are chosen by observed origin; registration needs an explicit id. */
-  private selectRule(
+  /**
+   * Candidate rules for this page: the explicit one, or every login rule for this origin that maps all
+   * requested fields (none: the generic path). Registration needs an explicit id.
+   */
+  private selectRules(
     req: { rule?: string; ruleOverride?: Rule },
     parsed: ParsedRules,
     origin: string,
-    meta: ItemMeta,
     mode: 'login' | 'registration',
-    isBound: (u: string) => boolean,
-  ): Rule | undefined {
+    fields?: string[],
+  ): Rule[] {
     let rule: Rule | undefined = req.ruleOverride;
     if (!rule && req.rule) {
       rule = parsed.rules.find((r) => r.id === req.rule);
       // never echo caller input in errors: a scrubbed echo is a secret-guessing oracle
       if (!rule) throw new BlindfillError('POLICY', 'unknown rule id');
     }
-    if (!rule) {
-      if (mode === 'registration')
-        throw new BlindfillError(
-          'POLICY',
-          'registration needs an explicit rule id (--rule); nothing is inferred',
-        );
-      const m = parsed.rules.filter((r) => (r.mode ?? 'login') === 'login' && r.top_origin === origin);
-      if (m.length > 1) {
-        const e = new BlindfillError(
-          'AMBIGUOUS',
-          `several login rules match this origin; select one explicitly (rule ids: ${m.map((r) => r.id).join(', ')})`,
-        );
-        (e as BlindfillError & { ruleIds?: string[] }).ruleIds = m.map((r) => r.id);
-        throw e;
-      }
-      rule = m[0];
-    }
-    if (!rule) return undefined;
+    if (rule) return [rule];
+    if (mode === 'registration')
+      throw new BlindfillError(
+        'POLICY',
+        'registration needs an explicit rule id (--rule); nothing is inferred',
+      );
+    return parsed.rules.filter(
+      (r) =>
+        (r.mode ?? 'login') === 'login' &&
+        r.top_origin === origin &&
+        (!fields || fields.every((f) => f in r.fields)),
+    );
+  }
+
+  /** The chosen rule must be of the right mode, for this origin, and name only origins the item binds. */
+  private checkRule(
+    rule: Rule,
+    origin: string,
+    mode: 'login' | 'registration',
+    isBound: (u: string) => boolean,
+  ) {
     if ((rule.mode ?? 'login') !== mode)
       throw new BlindfillError('POLICY', `rule "${rule.id}" is a ${rule.mode ?? 'login'} rule, not ${mode}`);
     if (rule.top_origin !== origin)
@@ -721,7 +727,43 @@ export class Engine {
         'ORIGIN_MISMATCH',
         `rule "${rule.id}" names an origin the vault item does not bind`,
       );
-    return rule;
+  }
+
+  /**
+   * Of the candidate rules, the one whose form and fields are on the page (value-free), waiting up to 8 s
+   * for a page that is still rendering. Several present: AMBIGUOUS. A single candidate that never shows up
+   * is returned anyway, so that locating it reports what is missing.
+   */
+  private async presentRule(
+    act: WebActuator,
+    cands: Rule[],
+    fields: string[] | undefined,
+    isBound: (u: string) => boolean,
+  ): Promise<Rule | undefined> {
+    if (cands.length === 0) return undefined;
+    const deadline = Date.now() + 8000;
+    for (;;) {
+      const here: Rule[] = [];
+      for (const r of cands)
+        if (await act.rulePresent(r, fields ?? Object.keys(r.fields), isBound)) here.push(r);
+      if (here.length === 1) return here[0];
+      if (here.length > 1) {
+        const e = new BlindfillError(
+          'AMBIGUOUS',
+          `several login rules match this page; select one explicitly (rule ids: ${here.map((r) => r.id).join(', ')})`,
+        );
+        (e as BlindfillError & { ruleIds?: string[] }).ruleIds = here.map((r) => r.id);
+        throw e;
+      }
+      if (Date.now() > deadline) {
+        if (cands.length === 1) return cands[0];
+        throw new BlindfillError(
+          'NOT_FOUND',
+          `none of the login rules for this origin matches the page (rule ids: ${cands.map((r) => r.id).join(', ')})`,
+        );
+      }
+      await sleep(250);
+    }
   }
 
   /** Steps 1-3 of every web operation: binding, rule, field classification, locate-all. No secret is read. */
@@ -755,7 +797,15 @@ export class Engine {
     let legacy: RulesV1['fields'];
     try {
       const parsed = this.rulesFor(ref, meta);
-      rule = this.selectRule(req, parsed, target.origin, meta, mode, isBound);
+      const cands = this.selectRules(
+        req,
+        parsed,
+        target.origin,
+        mode,
+        req.fields?.length ? req.fields : undefined,
+      );
+      for (const r of cands) this.checkRule(r, target.origin, mode, isBound);
+      rule = await this.presentRule(act, cands, req.fields?.length ? req.fields : undefined, isBound);
       legacy = rule ? undefined : parsed.legacyFields;
     } catch (e) {
       const be = e as BlindfillError;
@@ -768,11 +818,16 @@ export class Engine {
       });
       throw e;
     }
+    const ds = rule ? undefined : await act.detectStable();
+    const generic = rule || legacy || req.fields?.length ? [] : act.genericFields(ds!);
+    // nothing confident on the page: ask for both, so that locating explains what is missing
     const names = req.fields?.length
       ? req.fields
       : rule
         ? Object.keys(rule.fields)
-        : ['username', 'password'];
+        : generic.length
+          ? generic
+          : ['username', 'password'];
     if (rule && req.fields?.some((n) => !(n in rule!.fields)))
       refuse(
         'field not in rule',
@@ -831,7 +886,6 @@ export class Engine {
         return act.locate(r ? { role: r } : { name }, ds);
       };
     try {
-      const ds = rule ? undefined : await act.detectStable();
       const found: Record<string, Detected> = {};
       for (const st of steps) found[st.name] = await locator(st.name)(ds);
       if (!rule && ds) {
@@ -899,7 +953,8 @@ export class Engine {
     if (req.rule || req.ruleOverride) {
       const parsed = this.rulesFor(ref, meta);
       const mode = (req.ruleOverride ?? parsed.rules.find((r) => r.id === req.rule))?.mode ?? 'login';
-      rule = this.selectRule(req, parsed, target.origin, meta, mode, isBound);
+      [rule] = this.selectRules(req, parsed, target.origin, mode);
+      this.checkRule(rule, target.origin, mode, isBound);
     }
     const d = (await act.diagnose(rule)) as Record<string, unknown>;
     audit({
@@ -1088,6 +1143,84 @@ export class Engine {
       evidence,
       notes,
     };
+  }
+
+  /**
+   * Sign in across identifier-first pages: each stage fills what the page asks for (username, then password,
+   * then the item's TOTP), submits once, and the next stage starts only when a not yet filled field appears.
+   * A field is never filled twice; a page asking for anything else (CAPTCHA, a mailed code) ends the run.
+   */
+  async login(req: FillRequest): Promise<FillResult & { stages: string[][] }> {
+    const stages: string[][] = [];
+    const notes: string[] = [];
+    let r = await this.fill({ ...req, submit: true });
+    for (;;) {
+      stages.push(r.filled);
+      notes.push(...r.notes);
+      if (req.fields || !r.submitted || r.outcome !== 'unknown' || stages.length >= 3) break;
+      const next = await this.nextStage(r.item.id, stages.flat());
+      if (!next) break;
+      try {
+        r = await this.fill({
+          ...req,
+          item: r.item.id,
+          query: undefined,
+          url: undefined,
+          fields: next,
+          submit: true,
+        });
+      } catch (e) {
+        const be = e as BlindfillError;
+        notes.push(`stage ${stages.length + 1} (${next.join('+')}) refused: ${be.code}: ${be.message}`);
+        break;
+      }
+    }
+    return { ...r, filled: stages.flat(), stages, notes: [...new Set(notes)] };
+  }
+
+  /**
+   * After a submitted stage, wait up to 12 s for a bound page to ask for the item's password or TOTP not yet
+   * filled: a login rule for that origin whose fields are present, else (no such rule) a confident field.
+   * Value-free; undefined when nothing appears.
+   */
+  private async nextStage(itemId: string, done: string[]): Promise<string[] | undefined> {
+    const act = this.actuator();
+    const ref: ItemRef = { backend: this.backend.id, id: itemId };
+    const meta = await this.backend.meta(ref);
+    const want = [
+      ...(meta.secretFields.includes('password') ? ['password'] : []),
+      ...(meta.hasTotp && this.backend.capabilities.has('TOTP') ? ['totp'] : []),
+    ].filter((f) => !done.includes(f));
+    if (!want.length) return undefined;
+    const parsed = this.rulesFor(ref, meta);
+    const isBound = (u: string) => checkWebBinding(u, meta).ok;
+    for (const deadline = Date.now() + 12_000; Date.now() < deadline;) {
+      await sleep(500);
+      let url: string;
+      try {
+        url = act.identify().url;
+      } catch {
+        continue; // between documents
+      }
+      if (!isBound(url)) continue;
+      const origin = new URL(url).origin;
+      const rules = parsed.rules.filter(
+        (r) => (r.mode ?? 'login') === 'login' && r.top_origin === origin && want.some((f) => f in r.fields),
+      );
+      try {
+        for (const r of rules) {
+          const f = want.filter((x) => x in r.fields);
+          if (await act.rulePresent(r, f, isBound)) return f;
+        }
+        if (!rules.length) {
+          const f = act.genericFields(await act.detect(), want);
+          if (f.length) return f;
+        }
+      } catch {
+        /* the page changed while looking: look again */
+      }
+    }
+    return undefined;
   }
 
   /**

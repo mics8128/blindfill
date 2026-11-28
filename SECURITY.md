@@ -46,8 +46,10 @@ blindfill defends against **the model and its logs**:
   per-item opt-in (owner decision 2026-11-28): any item that binds the site or app, and for a passkey
   holds none yet, can be used.
 - Fill is one-shot: a Secret field is filled at most once per session and origin, and the
-  form is submitted at most once per call. Unknown outcomes are reported, never retried.
-  The submit control is checked before any secret is read; a control that is merely disabled
+  form is submitted at most once per call (`login` across identifier-first pages: once per step,
+  each step filling only fields not filled before). Unknown outcomes are reported, never retried.
+  The submit control is checked before any secret is read (including that no other element, such
+  as a cookie banner, covers it); a control that is merely disabled
   (`disabled` or under `aria-disabled="true"`) passes that check, because many sites enable it
   only after the fields hold values. After filling, blindfill waits up to 3 s for it to enable,
   checks it again in full and clicks once; if it stays disabled the submit is refused with the

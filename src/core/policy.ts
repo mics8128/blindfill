@@ -176,7 +176,7 @@ export class SessionPolicy {
     if (this.filled.has(`${origin}|${field}`))
       throw new BlindfillError(
         'POLICY',
-        `secret field "${field}" was already filled on ${origin} in this session (one-shot). Stop the session to retry; blindfill never retries a failed login automatically.`,
+        `secret field "${field}" was already filled on ${origin} in this session (one-shot). blindfill never retries a failed login by itself: to try once more, run \`blindfill session stop\` (an attached browser stays open and signed-in sites stay signed in), then sign in again with one \`blindfill login\`.`,
       );
   }
 

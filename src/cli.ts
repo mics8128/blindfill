@@ -29,7 +29,8 @@ const HELP = `blindfill ${VERSION}: let AI agents sign in without ever seeing th
 Usage: blindfill <command> [options]        (JSON on stdout, diagnostics on stderr)
 
 Commands:
-  login <url|web:origin>      open the page, pick the bound item, fill username+password, submit once
+  login <url|web:origin>      open the page, pick the bound item and sign in: each step (username, password, the
+                              item's TOTP) is filled and submitted once; a step asking for anything else ends it
   fill                        fill fields on the current page (--fields username,password,totp,<name>)
   item show                   show an item: readable fields only (secret field NAMES, never values)
   item list [text]            list items (names, origins, field names); item status <id> structural status
@@ -701,7 +702,9 @@ async function main(): Promise<number> {
       const e = await engineFor(true);
       try {
         const req = fillRequest();
-        out(await e.fill({ ...req, url, submit: values['no-submit'] ? false : true }));
+        out(
+          values['no-submit'] ? await e.fill({ ...req, url, submit: false }) : await e.login({ ...req, url }),
+        );
       } finally {
         await disconnect(e);
       }

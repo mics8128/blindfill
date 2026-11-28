@@ -294,6 +294,27 @@ describe('web actuator e2e (local fake sites)', () => {
     expect(sites.received.at(-1)?.fields.password).toBe(CANARY);
   });
 
+  it('login runs both steps of a generic identifier-first page, one submit each', async () => {
+    const { eng } = await engine();
+    const r = await eng.login({
+      item: 'good',
+      url: good('/step1'),
+      expect: { urlIncludes: '/home', timeoutMs: 1000 },
+    });
+    expect(r).toMatchObject({ stages: [['username'], ['password']], outcome: 'success', locked: true });
+    expect(sites.received.map((x) => x.path)).toEqual(['/step2', '/login']);
+    expect(sites.received[1].fields.password).toBe(CANARY);
+  });
+
+  it('a submit control under a consent banner is refused before any secret is read', async () => {
+    const { eng, act } = await engine();
+    const e = await eng.fill({ item: 'good', url: good('/covered'), submit: true }).catch((x) => x);
+    expect(e).toMatchObject({ code: 'ACTUATOR' });
+    expect(String(e.message)).toMatch(/covered/);
+    expect(act.policy.locked).toBe(false);
+    expect(sites.received).toHaveLength(0);
+  });
+
   it('lookalike domain: refused before any secret is read; nothing typed', async () => {
     const { eng } = await engine();
     await expect(

@@ -351,6 +351,37 @@ export class WebActuator {
   }
 
   /**
+   * The fields of `want` a rule-less stage can fill on this page, by confident detection. A password alone only
+   * when no text field is visible (identifier-first password page), a username alone only when no password
+   * field is visible; TOTP needs nothing else. Empty: nothing safe to fill.
+   */
+  genericFields(ds: Detected[], want: string[] = ['username', 'password']): string[] {
+    const vis = ds.filter((d) => d.desc.reasons.length === 0);
+    const ok = (f: string) => want.includes(f) && pick(ds, f as Role).kind === 'ok';
+    const texts = vis.filter((d) => ['text', 'email', 'tel', ''].includes(d.desc.type)).length;
+    const pwds = vis.filter((d) => d.desc.type === 'password').length;
+    const user = ok('username');
+    const pw = ok('password');
+    return [
+      ...(user && (pw || pwds === 0) ? ['username'] : []),
+      ...(pw && (user || texts === 0) ? ['password'] : []),
+      ...(ok('totp') ? ['totp'] : []),
+    ];
+  }
+
+  /** Value-free: the rule's form and these fields are on the page now and usable. */
+  async rulePresent(rule: Rule, fields: string[], isBound: (url: string) => boolean): Promise<boolean> {
+    try {
+      const scope = await this.openRule(rule, isBound);
+      for (const f of fields) await this.locateRule(scope, f);
+      return true;
+    } catch (e) {
+      if (e instanceof BlindfillError && (e.code === 'NOT_FOUND' || e.code === 'AMBIGUOUS')) return false;
+      throw e;
+    }
+  }
+
+  /**
    * Locate a field by a legacy (v1) CSS selector from the vault item's blindfill.rules. Main frame only:
    * v1 selectors name no frame. The selector must match exactly one usable element.
    */

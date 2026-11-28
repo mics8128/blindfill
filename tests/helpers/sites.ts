@@ -70,6 +70,15 @@ export async function startSites(): Promise<{
           html(step2(fields.email ?? ''));
           return;
         }
+        if (u.pathname === '/r2') {
+          html(
+            page(
+              'Rule step 2',
+              `<form id="f2" method="post" action="/login"><input type="hidden" name="email" value="${fields.email ?? ''}"><input id="rp" name="password" type="password"><button id="n2" type="submit">Sign in</button></form>`,
+            ),
+          );
+          return;
+        }
         if (u.pathname === '/passkey') {
           // strict relying party (SimpleWebAuthn rules): the signature counter must grow unless both it and
           // the stored one are 0, and the backup-eligible flag must match registration (Bitwarden: BE=1).
@@ -162,6 +171,22 @@ export async function startSites(): Promise<{
         );
       case '/step2':
         return html(step2(u.searchParams.get('email') ?? ''));
+      case '/r1':
+        // identifier-first with ids only (no labels): reachable through per-stage rules
+        return html(
+          page(
+            'Rule step 1',
+            `<form id="f1" method="post" action="/r2"><input id="ru" name="email" type="email"><button id="n1" type="submit">Next</button></form>`,
+          ),
+        );
+      case '/covered':
+        // a consent banner over the whole page: a click on the submit control would land on the banner
+        return html(
+          page(
+            'Covered',
+            `${loginForm()}<div id="consent" style="position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.4)">We use cookies <button type="button">Accept</button></div>`,
+          ),
+        );
       case '/framed':
         return html(
           page(

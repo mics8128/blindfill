@@ -8,6 +8,7 @@ import type { Rule } from '../../rules.js';
 import {
   COUNT_IN_GROUP,
   COUNT_SEL,
+  COVERED,
   DESCRIBE_FIELD,
   FIRST_IN_GROUP,
   FIRST_SEL,
@@ -161,6 +162,15 @@ export async function assertSubmitControl(
       throw new BlindfillError(
         'POLICY',
         'unsafe form: the form action leaves the bound origin; submit refused',
+      );
+  }
+  // checked before any secret is read: a covered control would make the click after the fill fail
+  if (precheck) {
+    await submitter.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
+    if (await submitter.evaluate(COVERED))
+      throw new BlindfillError(
+        'ACTUATOR',
+        'the submit control is covered by another element (a cookie or consent banner?): close it, then run again; nothing was filled',
       );
   }
 }

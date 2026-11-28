@@ -117,6 +117,36 @@ beforeAll(async () => {
         [`${O}/`, `${cdnOrigin()}/`],
       ),
       item('localonly'),
+      item('staged', [
+        rules([
+          {
+            id: 's1',
+            top_origin: O,
+            form: '#f1',
+            fields: { username: '#ru' },
+            submit: { selector: '#n1', kind: 'native' },
+          },
+          {
+            id: 's2',
+            top_origin: O,
+            form: '#f2',
+            fields: { password: '#rp' },
+            submit: { selector: '#n2', kind: 'native' },
+          },
+          { id: 'gone', top_origin: O, form: '#nope', fields: { password: '#x' } },
+        ]),
+      ]),
+      item('spa-rule', [
+        rules([
+          {
+            id: 'spa',
+            top_origin: O,
+            form: 'form',
+            fields: { username: 'input[name=email]', password: 'input[name=password]' },
+            submit: { selector: 'button', kind: 'native' },
+          },
+        ]),
+      ]),
     ]),
   );
   process.env.BLINDFILL_MOCK_BW_ITEMS = join(dir, 'items.json');
@@ -222,6 +252,26 @@ describe('explicit field rules', () => {
     expect(e.code).toBe('AMBIGUOUS');
     expect(e.ruleIds).toEqual(['main', 'second']);
     const r = await eng.fill({ item: 'ruled-two', rule: 'second' });
+    expect(r.filled).toEqual(['username', 'password']);
+  });
+
+  it('several login rules for one origin: the one on the page is used, stage by stage, each submitted once', async () => {
+    const { eng } = await engine();
+    const r = keep(
+      await eng.login({
+        item: 'staged',
+        url: good('/r1'),
+        expect: { urlIncludes: '/home', timeoutMs: 1000 },
+      }),
+    );
+    expect(r).toMatchObject({ stages: [['username'], ['password']], outcome: 'success', locked: true });
+    expect(sites.received.map((x) => x.path)).toEqual(['/r2', '/login']);
+    expect(sites.received[1].fields).toMatchObject({ email: CANARY_USER, password: CANARY });
+  });
+
+  it('a rule waits for a page that renders its form late', async () => {
+    const { eng } = await engine();
+    const r = keep(await eng.fill({ item: 'spa-rule', url: good('/spa') }));
     expect(r.filled).toEqual(['username', 'password']);
   });
 

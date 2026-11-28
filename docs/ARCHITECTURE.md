@@ -207,9 +207,14 @@ Order of attempts, cheapest first, all one-shot and logged:
 3. Community rule packs (`rules/sites/*.json`), reviewed and signed in the repo; always
    lower priority than item rules.
 
-No per-site state machines. Multi-page logins (username then password) are exposed as
-separate `fill --fields username` / `fill --fields password` calls, so the LLM drives the
-flow.
+No per-site state machines. Multi-page logins (username, then password, then TOTP) are either
+separate `fill --fields username` / `fill --fields password` calls driven by the LLM, or one
+`blindfill login`: each step fills the fields the page now shows that were not filled yet (the
+item's password, its TOTP), submits once, and waits up to 12 s for the next step; a page asking for
+anything else ends the run. When an item has several login rules for one origin, the rule whose
+form and fields are on the page is used (value-free check, waiting up to 8 s for a page still
+rendering); two present at once stop with their ids. A submit control covered by another element
+(a cookie or consent banner) is refused before any secret is read.
 
 ### 3.6 Interfaces
 

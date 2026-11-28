@@ -1,12 +1,12 @@
-# HANDOFF (2026-11-27)
+# HANDOFF (2026-11-29)
 
 Read this first, then SECURITY.md, README.md and docs/ARCHITECTURE.md.
 
 ## State
 
-- Branch `main`. `npm run lint`, `npm run build` and `npx vitest run` pass: 278 passed, 20 skipped
+- Branch `main`. `npm run lint`, `npm run build` and `npx vitest run` pass: 286 passed, 22 skipped
   (opt-in Firefox, live-vault and Android-device tests).
-- Version `0.1.1`, published to npm by `release.yml` (tag `v0.1.1`). Releases run only when a push to
+- Version `0.1.2`, published to npm by `release.yml` (tag `v0.1.2`). Releases run only when a push to
   `main` changes the `package.json` version (`.github/workflows/release.yml`, see
   `docs/RELEASING.md`; it tags and creates the GitHub Release itself; pre-releases go to `next`).
   The owner authorises version bumps. Do not tag or publish by hand.
@@ -151,3 +151,12 @@ BLINDFILL_COMPANION_APK=<release apk> npx vitest run tests/android-device.test.t
     exec a shebang file), `ego-cli` refused on Windows. Full suite passed on mics-i7 (Windows 11,
     Node 24). Not yet done: a real-site run on Windows (webauthn.io with `webauthn-io-interop`) waits
     for Mics to put the agent `bw` API key on mics-i7; `bw` 2026.6.0 (scoop) is installed there.
+12. 2026-11-29 (worker t91 for manager t8m, Mics's direction: departments sign in on their own):
+    `blindfill login` runs identifier-first sign-ins step by step (username, password, TOTP; one
+    submit each), picks among several login rules the one present on the page, waits for late
+    rendering, and refuses a covered submit control before reading a secret. Rules of
+    `eccang-ollie`, `amazon-ollie`, `walmart-ollie-setup` and `qbo-ollie` were rewritten with stable
+    selectors (positional paths from `page diagnose` broke when the pages changed); the previous
+    values are in `ollie-ubuntu:~mics/blindfill-rules-backup-2026-11-29/rules-before.jsonl`.
+    Departments use `/opt/blindfill/current` (symlink to `<version>-<sha>`) through
+    `/usr/local/bin/blindfill`; deploy = new directory + symlink switch, rollback = switch back.
