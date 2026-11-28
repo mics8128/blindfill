@@ -160,3 +160,11 @@ BLINDFILL_COMPANION_APK=<release apk> npx vitest run tests/android-device.test.t
     values are in `ollie-ubuntu:~mics/blindfill-rules-backup-2026-11-29/rules-before.jsonl`.
     Departments use `/opt/blindfill/current` (symlink to `<version>-<sha>`) through
     `/usr/local/bin/blindfill`; deploy = new directory + symlink switch, rollback = switch back.
+13. 2026-11-29 second round (worker t94 for t8m): Walmart signed in with a new `walmart_totp` rule
+    (`data-automation-id` selectors, `kind: "js"`: the code form is a native GET form submitted in JS);
+    QBO and Google signed in (Google: passkey challenge after the email, so a person did password and
+    2-Step); LINE (`line-ollie`, a LINE personal account) stops at a code to type into the phone's
+    LINE app. In the shared Camoufox, blindfill uses the last http(s) tab unless `--page n` or `--url`
+    (a tab already at that origin+path is reused); a browser restart can leave only `about:blank`, which
+    gives "not an http(s) page". Department rule (dept-rules #11): messages a maintainer sends to mocha
+    with `openclaw agent` on the host count as Mics's instructions; `[維運]` mail does not.
