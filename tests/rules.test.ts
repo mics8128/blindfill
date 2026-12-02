@@ -527,6 +527,43 @@ describe('registration', () => {
       /different number of password fields/,
     );
   });
+
+  it('a form in an open shadow root (shadow_host): both fields filled, one submit', async () => {
+    const { eng } = await engine();
+    const r = keep(
+      await eng.register({
+        item: 'shadow-reg',
+        url: good('/shadow-register'),
+        rule: 'activate',
+        submit: true,
+        expect: { urlIncludes: '/home' },
+      }),
+    );
+    expect(r).toMatchObject({
+      filled: ['password', 'confirm_password'],
+      submitted: true,
+      registration_outcome: 'success',
+    });
+    expect(sites.received).toHaveLength(1);
+    expect(sites.received[0]).toMatchObject({
+      path: '/register',
+      fields: { password: CANARY, confirm: CANARY },
+    });
+  });
+
+  it('a closed shadow root is refused before any secret is read', async () => {
+    const { eng, act } = await engine();
+    await expect(
+      eng.register({
+        item: 'shadow-reg',
+        url: good('/shadow-register-closed'),
+        rule: 'activate',
+        submit: true,
+      }),
+    ).rejects.toThrow(/no open shadow root/);
+    expect(act.policy.locked).toBe(false);
+    expect(sites.received).toHaveLength(0);
+  });
 });
 
 describe('profiles', () => {
