@@ -61,6 +61,8 @@ blindfill defends against **the model and its logs**:
   `"outside_form": true` the control may sit outside every form (a button, `role=button` or
   `<a>` with no form owner and no `form*` attributes); it is looked up only in the rule's own
   origin-bound frame, must be unique and visible, and is checked before any secret is read.
+  For a `shadow_host` rule it is looked up in that host's shadow root instead, and the `submit`
+  guard listens on the shadow root (the event does not leave it).
 - Secrets are typed over https only; plain http is accepted for loopback dev hosts alone. Malformed
   `blindfill.*` control data fails the operation instead of being skipped.
 - A passkey's private key goes from the vault to a temporary Chromium virtual authenticator over
@@ -89,7 +91,12 @@ blindfill defends against **the model and its logs**:
    secret (rot13, splitting, hashing) defeats it. Secrets shorter than 4 characters are
    not scrubbed.
 6. **Shadow DOM, closed iframes and canvas inputs** are not supported by the field detector;
-   blindfill stops (fail closed) rather than guessing.
+   blindfill stops (fail closed) rather than guessing. A rule can reach a form in an **open**
+   shadow root: `"shadow_host": "<css>"` names one element in the rule's frame document (it must
+   match exactly one), and `form`/`container`, the fields and an `outside_form` submit are then
+   looked up inside `host.shadowRoot`. One level only (no shadow root inside it). A closed shadow
+   root is unreachable from page script, so such a rule stops before any secret is read. Origin
+   binding is unchanged: the shadow root belongs to the frame the rule already binds.
 7. **Passkeys** are web sign-in and registration in Chromium and Firefox/Camoufox, and Android app
    sign-in and registration. Assertions set the user-verified flag without a biometric: the vault unlock and the item
    binding stand in for it. Chromium and Android set backup-eligible and backed-up as Bitwarden clients

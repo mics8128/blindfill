@@ -116,6 +116,21 @@ beforeAll(async () => {
         [rules([{ ...outsideRule, frame: { selector: 'iframe', origin: cdnOrigin() } }])],
         [`${O}/`, `${cdnOrigin()}/`],
       ),
+      item('shadow-reg', [
+        rules([
+          {
+            id: 'activate',
+            mode: 'registration',
+            top_origin: O,
+            shadow_host: '#fe-box',
+            form: '#signup',
+            fields: { password: '#pw1' },
+            confirm_password: '#pw2',
+            submit: { selector: '#create', kind: 'native' },
+          },
+        ]),
+      ]),
+      item('shadow-outside', [rules([{ ...outsideRule, shadow_host: '#fe-box' }])]),
       item('localonly'),
       item('staged', [
         rules([
@@ -209,6 +224,9 @@ describe('explicit field rules', () => {
       { ...base, form: undefined, container: 'div', submit: { ...out, kind: 'click' } },
     ])
       expect(() => validateRules([bad])).toThrow(/outside_form/);
+    // shadow_host: plain CSS like every other selector
+    expect(validateRules([{ ...base, shadow_host: '#box' }])[0].shadow_host).toBe('#box');
+    expect(() => validateRules([{ ...base, shadow_host: 'css=#box' }])).toThrow(/plain CSS/);
   });
 
   it('item rule picks the right form among ambiguous ones; native POST submit; lock', async () => {
@@ -335,6 +353,25 @@ describe('explicit field rules', () => {
         expect(sites.received).toHaveLength(0);
       },
     );
+
+    it('the same shape inside an open shadow root: one js click, success; trapped native submits leak nothing', async () => {
+      for (const trap of ['', 'enter', 'submit']) {
+        const { eng } = await engine();
+        sites.received.length = 0;
+        sites.requested.length = 0;
+        const r = keep(
+          await eng.fill({
+            item: 'shadow-outside',
+            url: good(`/shadow-outside${trap ? `?trap=${trap}` : ''}`),
+            submit: true,
+            expect: { urlIncludes: '/home' },
+          }),
+        );
+        expect(r).toMatchObject({ filled: ['username', 'password'], submitted: true, outcome: 'success' });
+        expect(sites.received.map((x) => x.path)).toEqual(['/login']);
+        expect(leaked()).toEqual([]);
+      }
+    });
   });
 
   it('default submit: a GET login form and a cross-origin form action are refused after fill (nothing sent)', async () => {

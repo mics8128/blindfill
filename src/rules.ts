@@ -26,6 +26,8 @@ export interface Rule {
   /** exact origin the rule applies to (must be bound by the item) */
   top_origin: string;
   frame?: { selector: string; origin: string };
+  /** an element in the frame document whose OPEN shadow root holds the form/container (one level) */
+  shadow_host?: string;
   /** exactly one of form (native <form>) / container (formless group) */
   form?: string;
   container?: string;
@@ -107,6 +109,7 @@ export function validateRules(raw: unknown): Rule[] {
         'id',
         'top_origin',
         'frame',
+        'shadow_host',
         'form',
         'container',
         'fields',
@@ -150,6 +153,7 @@ export function validateRules(raw: unknown): Rule[] {
       const fr = keys(o.frame, ['selector', 'origin'], ['selector', 'origin']);
       rule.frame = { selector: selector(fr.selector), origin: origin(fr.origin) };
     }
+    if (o.shadow_host !== undefined) rule.shadow_host = selector(o.shadow_host);
     if (o.submit !== undefined) {
       const s = keys(o.submit, ['selector', 'kind', 'outside_form'], ['selector', 'kind']);
       if (

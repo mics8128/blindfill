@@ -418,6 +418,29 @@ export async function startSites(): Promise<{
             `<a id="go" href="javascript:;">Log in</a><iframe src="http://cdn.localhost:${(server.address() as AddressInfo).port}/outside-formonly"></iframe>`,
           ),
         );
+      case '/shadow-register':
+      case '/shadow-register-closed':
+        // Frontegg-like: the sign-up form lives in a shadow root of a host element (open or closed)
+        return html(
+          page(
+            'Activate',
+            '<div id="fe-box"></div>',
+            `document.getElementById('fe-box').attachShadow({ mode: '${p.endsWith('closed') ? 'closed' : 'open'}' }).innerHTML =
+               '<form id="signup" method="post" action="/register"><input id="pw1" name="password" type="password">' +
+               '<input id="pw2" name="confirm" type="password"><button id="create" type="submit">Set password</button></form>';`,
+          ),
+        );
+      case '/shadow-outside':
+        // the eccang shape inside an open shadow root: GET form, js <a> outside the form (?trap= as /outside)
+        return html(
+          page(
+            'Shadow outside',
+            '<div id="fe-box"></div>',
+            `const sr = document.getElementById('fe-box').attachShadow({ mode: 'open' });
+             sr.innerHTML = ${JSON.stringify(`${outsideForm}<a id="go" href="javascript:;">Log in</a>`)};
+             ${outsideScript.replace(/document\.getElementById/g, 'sr.getElementById')}`,
+          ),
+        );
       case '/echo':
         // a hostile page that reflects what was typed into the DOM (for the lock test)
         return html(page('Echo', loginForm()));

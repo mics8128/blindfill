@@ -216,6 +216,24 @@ form and fields are on the page is used (value-free check, waiting up to 8 s for
 rendering); two present at once stop with their ids. A submit control covered by another element
 (a cookie or consent banner) is refused before any secret is read.
 
+A rule names the frame (`frame`: selector + origin), optionally an element whose open shadow root
+holds the form (`shadow_host`, one level; a closed root fails closed), then exactly one `form` or
+`container`, per-field CSS selectors and the `submit` control. Example (a sign-up form inside a
+web component, as on Frontegg activation pages):
+
+```json
+{
+  "id": "activate",
+  "mode": "registration",
+  "top_origin": "https://example.frontegg.com",
+  "shadow_host": "#frontegg-login-box-container-default",
+  "form": "form",
+  "fields": { "password": "input[name=password]" },
+  "confirm_password": "input[name=confirmPassword]",
+  "submit": { "selector": "button[type=submit]", "kind": "native" }
+}
+```
+
 ### 3.6 Interfaces
 
 - CLI: `blindfill login <target>`, `blindfill fill`, `blindfill item show` (readable fields only),

@@ -2,7 +2,7 @@
  * Rule-driven location of fields and the submit control. Everything here is evaluated with the page's own
  * querySelectorAll (never Playwright selector engines) and returns handles/booleans, never values.
  */
-import type { ElementHandle, Frame, Page } from 'playwright-core';
+import type { ElementHandle, Frame, JSHandle, Page } from 'playwright-core';
 import { BlindfillError } from '../../core/types.js';
 import type { Rule } from '../../rules.js';
 import {
@@ -14,7 +14,9 @@ import {
   FIRST_SEL,
   FORM_ACTION,
   GROUP_KIND,
+  HAS_OPEN_SHADOW,
   IS_FRAME_EL,
+  OPEN_SHADOW,
   SUBMIT_CHECK,
   SUBMIT_GUARD,
 } from './dom.js';
@@ -24,6 +26,8 @@ import type { Detected } from './web.js';
 export interface RuleScope {
   rule: Rule;
   frame: Frame;
+  /** where the form/container was found: the frame's document, or the rule's open shadow root */
+  root: JSHandle;
   group: ElementHandle;
   native: boolean;
 }
@@ -37,7 +41,7 @@ const originOf = (u: string): string => {
   }
 };
 
-async function unique(root: ElementHandle, sel: string, what: string): Promise<ElementHandle> {
+async function unique(root: JSHandle, sel: string, what: string): Promise<ElementHandle> {
   const count = await root.evaluate(COUNT_SEL, sel).catch(() => -1);
   if (count < 0) throw new BlindfillError('POLICY', `${what}: invalid CSS selector`);
   if (count === 0) throw new BlindfillError('NOT_FOUND', `${what}: selector matched nothing`);
@@ -73,11 +77,18 @@ export async function openRuleScope(
     frame = inner;
   }
   const native = rule.form !== undefined;
-  const root = await documentRoot(frame);
+  let root: JSHandle = await documentRoot(frame);
+  if (rule.shadow_host) {
+    const host = await unique(root, rule.shadow_host, 'rule shadow host');
+    // a closed shadow root is not reachable from page script: fail closed, never pierce it
+    if (!(await host.evaluate(HAS_OPEN_SHADOW)))
+      throw new BlindfillError('NOT_FOUND', 'rule shadow host has no open shadow root (closed or missing)');
+    root = await host.evaluateHandle(OPEN_SHADOW);
+  }
   const group = await unique(root, (native ? rule.form : rule.container) as string, 'rule form/container');
   if (!(await group.evaluate(GROUP_KIND, native)))
     throw new BlindfillError('POLICY', 'rule form/container is the wrong kind of element');
-  return { rule, frame, group, native };
+  return { rule, frame, root, group, native };
 }
 
 async function documentRoot(frame: Frame): Promise<ElementHandle> {
@@ -187,8 +198,9 @@ export async function resolveRuleSubmit(
       'POLICY',
       'unsafe form: the rule has no submit control (add "submit" to the rule)',
     );
-  // outside_form: searched in the rule's own (origin-bound) frame document only, never other frames
-  const root = s.outside_form ? await documentRoot(scope.frame) : scope.group;
+  // outside_form: searched in the rule's own (origin-bound) frame document, or its shadow root for a
+  // shadow_host rule; never other frames
+  const root = s.outside_form ? scope.root : scope.group;
   const submitter = await unique(root, s.selector, 'rule submit').catch((e: BlindfillError) => {
     throw new BlindfillError('POLICY', `unsafe form: submit control: ${e.message}`);
   });

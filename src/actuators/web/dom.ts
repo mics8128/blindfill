@@ -80,6 +80,9 @@ const FIRST_IN_GROUP_SRC = String.raw`(group, a) => {
 }`;
 const GROUP_KIND_SRC = String.raw`(g, native) => (native ? g instanceof HTMLFormElement : !(g instanceof HTMLFormElement))`;
 const IS_FRAME_SRC = String.raw`(e) => e.tagName === 'IFRAME' || e.tagName === 'FRAME'`;
+/** rule shadow_host: its open shadow root, or null (closed or none: the rule fails closed) */
+const OPEN_SHADOW_SRC = String.raw`(h) => h.shadowRoot || null`;
+const HAS_OPEN_SHADOW_SRC = String.raw`(h) => !!h.shadowRoot`;
 
 /** Submit control checks. a.outside: a js control outside every form (an <a> is allowed). */
 const SUBMIT_CHECK_SRC = String.raw`(e, a) => {
@@ -146,9 +149,11 @@ const GENERIC_SCOPE_SRC = String.raw`(pwd, a) => {
 
 const SUBMIT_GUARD_SRC = String.raw`(doc, form) => {
   if (doc !== document || form.ownerDocument !== doc || !form.isConnected) throw new Error('document_changed');
+  // submit is not a composed event: a form inside a shadow root is only seen from that root
+  const root = form.getRootNode();
   const prevent = (event) => { if (event.target === form) event.preventDefault(); };
-  doc.addEventListener('submit', prevent, true);
-  return () => doc.removeEventListener('submit', prevent, true);
+  root.addEventListener('submit', prevent, true);
+  return () => root.removeEventListener('submit', prevent, true);
 }`;
 
 /** field-to-field equality for registration (no value ever leaves the page; only a boolean) */
@@ -187,11 +192,19 @@ const DIAGNOSE_SRC = String.raw`(doc, args) => {
   let mapping = null;
   if (args.rule) {
     const native = args.rule.form != null;
+    let scope = doc;
+    let shadow = null;
+    if (args.rule.shadow_host) {
+      let hosts = [];
+      try { hosts = Array.from(doc.querySelectorAll(args.rule.shadow_host)); } catch (e) { hosts = []; }
+      shadow = { hosts: hosts.length, open: hosts.length === 1 && !!hosts[0].shadowRoot };
+      scope = shadow.open ? hosts[0].shadowRoot : null;
+    }
     let groups = [];
-    try { groups = Array.from(doc.querySelectorAll(native ? args.rule.form : args.rule.container)); } catch (e) { groups = []; }
+    try { groups = scope ? Array.from(scope.querySelectorAll(native ? args.rule.form : args.rule.container)) : []; } catch (e) { groups = []; }
     const defs = Object.assign({}, args.rule.fields);
     if (args.rule.confirm_password) defs.confirm_password = args.rule.confirm_password;
-    mapping = { groups: groups.length, fields: Object.entries(defs).map(([field, sel]) => {
+    mapping = { shadow, groups: groups.length, fields: Object.entries(defs).map(([field, sel]) => {
       let found = [];
       try { found = groups.length === 1 ? Array.from(groups[0].querySelectorAll(sel)).filter((e) => (native ? e.form === groups[0] : e.form === null)) : []; } catch (e) { found = []; }
       return { field, matches: found.length, visible: found.length === 1 && visible(found[0]), editable: found.length === 1 && !!editable(found[0]), type_compatible: found.length === 1 && typed(found[0], args.kinds[field] || 'text') };
@@ -214,6 +227,8 @@ export const COUNT_IN_GROUP = mk<(g: any, a: { sel: string; native: boolean }) =
 export const FIRST_IN_GROUP = mk<(g: any, a: { sel: string; native: boolean }) => any>(FIRST_IN_GROUP_SRC);
 export const GROUP_KIND = mk<(g: any, native: boolean) => boolean>(GROUP_KIND_SRC);
 export const IS_FRAME_EL = mk<(e: any) => boolean>(IS_FRAME_SRC);
+export const OPEN_SHADOW = mk<(h: unknown) => unknown>(OPEN_SHADOW_SRC);
+export const HAS_OPEN_SHADOW = mk<(h: unknown) => boolean>(HAS_OPEN_SHADOW_SRC);
 export const SUBMIT_CHECK =
   mk<(e: any, a: { group: any; native: boolean; kind: string; pending: boolean; outside: boolean }) => any>(
     SUBMIT_CHECK_SRC,
