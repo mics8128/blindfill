@@ -2,7 +2,7 @@
 import './harden.js';
 import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
-import { attachSettings, loadConfig } from './config.js';
+import { attachSettings, instanceName, loadConfig } from './config.js';
 import { BACKEND_INFO, createBackend, unverifiedNotice } from './backends/registry.js';
 import { runSelftest } from './backends/selftest.js';
 import { Engine, type FillRequest } from './engine.js';
@@ -74,6 +74,9 @@ Commands:
                               --endpoint-file <json>, --browser chromium-cdp|firefox-connect|ego-cli (Firefox and
                               Camoufox: firefox-connect). Set web.endpoint / web.endpointFile in the config so that
                               login, fill etc. connect without flags. See docs/browsers.md
+                              --instance <name> (or BLINDFILL_INSTANCE): use the browser web.instances.<name>
+                              of the config instead; its session state is separate, and it never falls back
+                              to the default browser
   mcp                         run the MCP server on stdio
 
 Options:
@@ -98,6 +101,7 @@ const { values, positionals } = parseArgs({
     fields: { type: 'string' },
     url: { type: 'string' },
     cdp: { type: 'string' },
+    instance: { type: 'string' },
     endpoint: { type: 'string' },
     'endpoint-file': { type: 'string' },
     browser: { type: 'string' },
@@ -186,6 +190,7 @@ function flagSettings() {
     endpointFile: values['endpoint-file'] as string | undefined,
     browser: values.browser as string | undefined,
     page: values.page as string | undefined,
+    instance: values.instance as string | undefined,
   };
 }
 
@@ -241,6 +246,11 @@ async function main(): Promise<number> {
     case 'session': {
       if (sub === 'start') {
         const cfg = loadConfig();
+        if (instanceName(values.instance as string | undefined))
+          throw new BlindfillError(
+            'POLICY',
+            'session start runs blindfill’s own Chromium; a named instance is attached (web.instances)',
+          );
         const headless = values.headed
           ? false
           : ((values.headless as boolean | undefined) ?? cfg.web?.headless ?? true);
@@ -261,18 +271,20 @@ async function main(): Promise<number> {
         return 0;
       }
       if (sub === 'stop') {
-        const r = await stopSession();
+        const r = await stopSession(instanceName(values.instance as string | undefined));
         audit({ event: 'session', outcome: 'stopped' });
         out({ ...r, locked: false });
         return 0;
       }
       if (sub === 'status') {
-        const s = loadSession();
+        const instance = instanceName(values.instance as string | undefined);
+        const s = loadSession(instance);
         out(
           s
             ? {
                 running: true,
                 browser: s.browser ?? 'chromium-cdp',
+                instance: instance ?? null,
                 endpoint: redactEndpoint(
                   resolveEndpoint({ endpoint: s.cdp || undefined, endpointFile: s.endpointFile }),
                 ),
@@ -688,7 +700,7 @@ async function main(): Promise<number> {
       if (!target) throw new BlindfillError('POLICY', 'usage: blindfill login <url|web:origin> [--item id]');
       const url = target.startsWith('web:') ? target.slice(4) : target;
       const aset = attachSettings(loadConfig(), flagSettings());
-      if (!loadSession() && !aset.endpoint && !aset.endpointFile) {
+      if (!aset.instance && !loadSession() && !aset.endpoint && !aset.endpointFile) {
         const cfg = loadConfig();
         const s = await startSession({
           headless: values.headed

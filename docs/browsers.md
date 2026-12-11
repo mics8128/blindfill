@@ -36,6 +36,23 @@ is `firefox-connect`. Endpoints must be loopback.
 (keep it mode 0600: the token gives full control of the browser). blindfill re-reads it on every connect, so a
 launcher may rewrite it with a new port or token on each start.
 
+**Several browsers (instances).** A second browser with its own profile (another account on the same site, say) goes
+under `web.instances`, keyed by a name of lower-case letters, digits and `-`:
+
+```
+{ "backend": "bw",
+  "web": { "endpointFile": "/run/user/1000/browser/connection.json", "browser": "firefox-connect",
+           "instances": { "work": { "endpointFile": "/run/user/1000/browser-work/connection.json" } } } }
+```
+
+Select it with `--instance work` or `BLINDFILL_INSTANCE=work` (for the MCP server: in its environment). Only
+`web.instances.work` is used then (`endpoint` or `endpointFile`, optional `browser` and `playwrightModule`; the last
+two default to `web.browser` / `web.playwrightModule`): endpoint flags and `BLINDFILL_ENDPOINT*` are refused or
+ignored, an unknown name is an error, and a browser that is not running is an error. blindfill never falls back to
+the default browser. Each instance keeps its own session state (`session-<name>.json` next to `session.json`), so the
+post-fill lock of one browser is not reset by using the other; `session status` and `session stop` take `--instance`
+too. Without an instance nothing changes.
+
 | Browser                  | How to make it attachable                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chrome / Chromium / Edge | start it with `--remote-debugging-port=9222`; endpoint `http://127.0.0.1:9222`. Chrome 136+ ignores that flag on the default profile directory, so also pass `--user-data-dir=<separate directory>`: a separate profile (log in there once). Never expose the port beyond loopback.                                                                                                                             |

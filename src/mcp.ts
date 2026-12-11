@@ -3,7 +3,7 @@ import './harden.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { attachSettings, loadConfig } from './config.js';
+import { attachSettings, instanceName, loadConfig } from './config.js';
 import { createBackend, unverifiedNotice } from './backends/registry.js';
 import { Engine } from './engine.js';
 import { globalScrubber } from './core/scrubber.js';
@@ -362,7 +362,7 @@ export function buildServer(): McpServer {
         if (engine) await engine.stop();
         engine = null;
         ownedActuator = null;
-        const r = await stopSession();
+        const r = await stopSession(instanceName());
         audit({ event: 'session', outcome: 'stopped' });
         return { ...r, locked: false };
       }),
