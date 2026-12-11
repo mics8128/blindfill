@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { BlindfillError } from './core/types.js';
+
+/** A second browser that runs next to the default one (another profile, another endpoint). */
+export interface InstanceConfig {
+  endpoint?: string;
+  endpointFile?: string;
+  browser?: string;
+  playwrightModule?: string;
+}
 
 export interface Config {
   /** backend id, default "bw" */
@@ -20,7 +29,23 @@ export interface Config {
     playwrightModule?: string;
     headless?: boolean;
     executablePath?: string;
+    /** named browsers selected with --instance / BLINDFILL_INSTANCE; the settings above are the default one */
+    instances?: Record<string, InstanceConfig>;
   };
+}
+
+const INSTANCE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** Instance name from the flag or BLINDFILL_INSTANCE; undefined for the default browser. */
+export function instanceName(flag?: string): string | undefined {
+  const name = flag ?? process.env.BLINDFILL_INSTANCE;
+  if (!name) return undefined;
+  if (!INSTANCE_NAME.test(name))
+    throw new BlindfillError(
+      'POLICY',
+      'instance names are 1-32 lower-case letters, digits or "-", starting with a letter',
+    );
+  return name;
 }
 
 export function configPath(): string {
@@ -38,7 +63,11 @@ export function loadConfig(): Config {
   return cfg;
 }
 
-/** Browser attach settings from flags > env > config. */
+/**
+ * Browser attach settings from flags > env > config. With an instance (--instance or BLINDFILL_INSTANCE) only
+ * web.instances.<name> applies: no other endpoint, no saved default session, so a browser that is not
+ * reachable is an error instead of a fill in another browser.
+ */
 export function attachSettings(
   cfg: Config,
   flags: {
@@ -48,8 +77,10 @@ export function attachSettings(
     browser?: string;
     page?: string;
     urlIncludes?: string;
+    instance?: string;
   } = {},
 ): {
+  instance?: string;
   endpoint?: string;
   endpointFile?: string;
   browser?: string;
@@ -59,13 +90,36 @@ export function attachSettings(
 } {
   const w = cfg.web ?? {};
   const flagGiven = !!(flags.endpoint || flags.cdp || flags.endpointFile);
+  const pageIndex = flags.page !== undefined && /^\d+$/.test(flags.page) ? Number(flags.page) : undefined;
+  const instance = instanceName(flags.instance);
+  if (instance) {
+    if (flagGiven)
+      throw new BlindfillError(
+        'POLICY',
+        '--instance cannot be combined with --endpoint, --cdp or --endpoint-file',
+      );
+    const i = w.instances && Object.hasOwn(w.instances, instance) ? w.instances[instance] : undefined;
+    if (!i?.endpoint && !i?.endpointFile)
+      throw new BlindfillError(
+        'POLICY',
+        `unknown browser instance "${instance}": set web.instances.${instance}.endpointFile (or .endpoint) in the config`,
+      );
+    return {
+      instance,
+      endpoint: i.endpoint,
+      endpointFile: i.endpoint ? undefined : i.endpointFile,
+      browser: flags.browser ?? i.browser ?? w.browser,
+      pageIndex,
+      urlIncludes: flags.urlIncludes,
+      playwrightModule: i.playwrightModule ?? w.playwrightModule,
+    };
+  }
   const envEndpoint = process.env.BLINDFILL_ENDPOINT;
   const envFile = process.env.BLINDFILL_ENDPOINT_FILE;
   const endpoint =
     flags.endpoint ?? flags.cdp ?? (flagGiven ? undefined : (envEndpoint ?? w.endpoint ?? w.cdp));
   const endpointFile =
     flags.endpointFile ?? (flagGiven || endpoint ? undefined : (envFile ?? w.endpointFile));
-  const pageIndex = flags.page !== undefined && /^\d+$/.test(flags.page) ? Number(flags.page) : undefined;
   return {
     endpoint,
     endpointFile,

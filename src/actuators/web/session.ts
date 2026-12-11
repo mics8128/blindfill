@@ -37,10 +37,13 @@ export interface SessionFile {
   owned: boolean;
   pid?: number;
   userDataDir?: string;
+  /** named browser instance (web.instances); its session state lives in its own file */
+  instance?: string;
   policy: { locked: boolean; filled: string[]; paused?: { reason: string; since: string } | null };
 }
 
-const file = () => join(stateDir(), 'session.json');
+/** session.json for the default browser, session-<instance>.json for a named one (names are [a-z0-9-]). */
+const file = (instance?: string) => join(stateDir(), instance ? `session-${instance}.json` : 'session.json');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The state dir holds the lock state: a real directory private to this user (0700, or an owner-only ACL on Windows). */
@@ -57,17 +60,17 @@ function assertPrivateDir(dir: string): void {
     );
 }
 
-function readSession(): SessionFile | null {
+function readSession(instance?: string): SessionFile | null {
   try {
-    return JSON.parse(readFileSync(file(), 'utf8')) as SessionFile;
+    return JSON.parse(readFileSync(file(instance), 'utf8')) as SessionFile;
   } catch {
     return null;
   }
 }
 
-export function loadSession(): SessionFile | null {
+export function loadSession(instance?: string): SessionFile | null {
   if (existsSync(stateDir())) assertPrivateDir(stateDir());
-  return readSession();
+  return readSession(instance);
 }
 
 /** Exclusive lock file around read-merge-write; the critical section is a few milliseconds. */
@@ -108,7 +111,7 @@ export function saveSession(s: SessionFile): void {
   mkdirPrivate(dir);
   assertPrivateDir(dir);
   withLock(dir, () => {
-    const cur = readSession();
+    const cur = readSession(s.instance);
     const same =
       cur &&
       cur.cdp === s.cdp &&
@@ -124,7 +127,7 @@ export function saveSession(s: SessionFile): void {
     const tmp = join(dir, `.session.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
     try {
       writeFileSync(tmp, JSON.stringify({ ...s, policy }), { mode: 0o600, flag: 'wx' });
-      renameSync(tmp, file());
+      renameSync(tmp, file(s.instance));
     } finally {
       rmSync(tmp, { force: true });
     }
@@ -227,6 +230,8 @@ export interface AttachOpts {
   urlIncludes?: string;
   pageIndex?: number;
   playwrightModule?: string;
+  /** named browser instance: session state is kept apart from the default browser's */
+  instance?: string;
 }
 
 function explicitSession(opts: AttachOpts): SessionFile | null {
@@ -243,6 +248,7 @@ function explicitSession(opts: AttachOpts): SessionFile | null {
     browser,
     playwrightModule: opts.playwrightModule,
     owned: false,
+    instance: opts.instance,
     policy: { locked: false, filled: [] },
   };
 }
@@ -253,7 +259,7 @@ export async function attach(opts: AttachOpts = {}): Promise<{
   session: SessionFile;
   persist: () => void;
 }> {
-  let s = loadSession();
+  let s = loadSession(opts.instance);
   const ex = explicitSession(opts);
   if (ex) {
     const same =
@@ -302,7 +308,7 @@ export async function attachSession(opts: AttachOpts): Promise<{
       'POLICY',
       'usage: blindfill session attach --endpoint <url> | --endpoint-file <json>',
     );
-  const existing = loadSession();
+  const existing = loadSession(opts.instance);
   if (existing?.owned && existing.pid && alive(existing.pid))
     throw new BlindfillError(
       'POLICY',
@@ -325,7 +331,7 @@ export async function attachSession(opts: AttachOpts): Promise<{
       pages,
     };
   } catch (e) {
-    rmSync(file(), { force: true }); // do not remember an endpoint that does not work
+    rmSync(file(opts.instance), { force: true }); // do not remember an endpoint that does not work
     throw e;
   } finally {
     await actuator?.close();
@@ -341,8 +347,8 @@ export function safeOrigin(url: string): string {
   }
 }
 
-export async function stopSession(): Promise<{ stopped: boolean; killed: boolean }> {
-  const s = loadSession();
+export async function stopSession(instance?: string): Promise<{ stopped: boolean; killed: boolean }> {
+  const s = loadSession(instance);
   if (!s) return { stopped: false, killed: false };
   let killed = false;
   if (s.owned && s.pid && alive(s.pid)) {
@@ -359,6 +365,6 @@ export async function stopSession(): Promise<{ stopped: boolean; killed: boolean
     await sleep(200);
     rmSync(s.userDataDir, { recursive: true, force: true });
   }
-  rmSync(file(), { force: true });
+  rmSync(file(instance), { force: true });
   return { stopped: true, killed };
 }
