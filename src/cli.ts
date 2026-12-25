@@ -47,7 +47,8 @@ Commands:
                               bind the page and hold no passkey yet); key never printed
   android fill|passkey        arm the companion APK on --serial <adb serial> for one fill of --item (the app must be
                               bound by androidapp://<package>, plus its blindfill.signers pin if the item has one; a
-                              WebView by its https domain); waits --timeout seconds (default 60)
+                              WebView by its https domain); waits --timeout seconds (default 60); android fill
+                              --fields totp fills only the current TOTP code into the one-time-code field
   android register            like android fill, into the app's sign-up form (password and confirmation; the item
                               binds the app); the caller submits
   android passkey-register --rp-id <domain>
@@ -474,13 +475,27 @@ async function main(): Promise<number> {
       if (sub === 'passkey-register') {
         if (!values['rp-id']) throw new BlindfillError('POLICY', 'usage: pass --rp-id <domain>');
         out(await e.androidPasskeyRegister({ ...sel, rpId: values['rp-id'] as string }));
-      } else
+      } else {
+        const fields = values.fields === undefined ? undefined : String(values.fields).replace(/\s/g, '');
+        if (fields !== undefined && (sub !== 'fill' || (fields !== 'totp' && fields !== 'username,password')))
+          throw new BlindfillError(
+            'POLICY',
+            'android fill takes --fields totp (TOTP code only) or username,password (the default)',
+          );
         out(
           await e.androidOffer({
             ...sel,
-            kind: sub === 'passkey' ? 'passkey' : sub === 'register' ? 'password-new' : 'password',
+            kind:
+              sub === 'passkey'
+                ? 'passkey'
+                : sub === 'register'
+                  ? 'password-new'
+                  : fields === 'totp'
+                    ? 'totp'
+                    : 'password',
           }),
         );
+      }
       return 0;
     }
     case 'passkey': {

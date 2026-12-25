@@ -1,7 +1,8 @@
 # blindfill Android companion
 
 `companion/` is the companion APK (`io.github.mics8128.blindfill`): an autofill service for
-passwords (login and sign-up forms, in apps and their WebViews) and a credential provider for
+passwords (login and sign-up forms, in apps and their WebViews) and TOTP codes (one-time-code
+screens: `android fill --fields totp`) and a credential provider for
 passwords and passkeys (Android 14+). `testrp/` is a fake relying-party app used only by
 `tests/android-device.test.ts` (login, sign-up and WebView screens; its WebView page is served
 locally for `https://blindfill-test.invalid/`). How it works: `docs/ARCHITECTURE.md` §3.2; trust and

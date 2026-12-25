@@ -144,6 +144,7 @@ beforeAll(() => {
         '',
       ),
       item('nopw', { password: null }),
+      item('otp', { password: null, totp: 'JBSWY3DPEHPK3PXP', fido2Credentials: [] }),
       item('app-ctr', {
         fido2Credentials: [
           { credentialId: randomUUID(), rpId: RP, keyValue: KEY, userHandle: 'dXNlcg', counter: '3' },
@@ -302,6 +303,42 @@ describe('android companion, host side', () => {
       await expect(engine().androidOffer({ item: 'nopw', serial: 'S1', kind }, android())).rejects.toThrow(
         /no password/,
       );
+    expect(existsSync(log)).toBe(false);
+  });
+
+  it.each([
+    ['one code field', 1],
+    ['one box per digit', 6],
+  ])('totp: an item with no password fills the code (%s)', async (_n, otpFields) => {
+    const run = engine().androidOffer({ item: 'otp', serial: 'S1', kind: 'totp' }, android());
+    const reply = await phone({ ...base, kind: 'totp', passwords: 0, otpFields });
+    expect(reply).toEqual({ ok: true, totp: expect.stringMatching(/^\d{6}$/) });
+    const r = await run;
+    expect(r).toMatchObject({ status: 'offered', target: `android:${PKG}#sha256=${SIGNER}` });
+    // quoted: a bare 6-digit run can occur inside hex signers or timestamps
+    const code = JSON.stringify(String(reply.totp));
+    expect(JSON.stringify(r)).not.toContain(code);
+    expect(readFileSync(log, 'utf8')).toContain('totp');
+    expect(readFileSync(log, 'utf8')).not.toContain(code);
+    expect(readFileSync(process.env.BLINDFILL_AUDIT_FILE!, 'utf8')).not.toContain(code);
+  });
+
+  it.each([
+    ['no code field', { otpFields: 0 }],
+    ['boxes that do not match the code length', { otpFields: 4 }],
+    ['another app', { otpFields: 1, pkg: 'com.evil.app' }],
+    ['a password request', { kind: 'password', passwords: 1 }],
+  ])('totp: refuses %s', async (_n, patch) => {
+    const run = engine().androidOffer({ item: 'otp', serial: 'S1', kind: 'totp' }, android());
+    const guarded = run.catch((e) => e);
+    expect(await phone({ ...base, kind: 'totp', ...patch })).toEqual({ ok: false });
+    expect(await guarded).toMatchObject({ code: 'ORIGIN_MISMATCH' });
+  });
+
+  it('totp: an item without a TOTP seed is refused before touching the device', async () => {
+    await expect(
+      engine().androidOffer({ item: 'app', serial: 'S1', kind: 'totp' }, android()),
+    ).rejects.toThrow(/no TOTP/);
     expect(existsSync(log)).toBe(false);
   });
 

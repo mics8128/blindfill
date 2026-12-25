@@ -1585,10 +1585,15 @@ export class Engine {
    * is checked when present) before any secret is read, or, for a WebView, the https domain it shows.
    * kind=password: username+password go to the companion's autofill dataset or Credential Manager
    * password entry. kind=password-new: same, into a sign-up form (password and confirmation).
+   * kind=totp: the current TOTP code goes to the one-time-code field (or one digit per box).
    * kind=passkey: the host signs (key never leaves the host); the phone gets only the assertion.
    */
   async androidOffer(
-    req: ItemSelector & { serial: string; kind: 'password' | 'password-new' | 'passkey'; timeoutMs?: number },
+    req: ItemSelector & {
+      serial: string;
+      kind: 'password' | 'password-new' | 'totp' | 'passkey';
+      timeoutMs?: number;
+    },
     android = new AndroidActuator(),
   ): Promise<Record<string, unknown>> {
     const ref = await this.resolveItem(req);
@@ -1600,8 +1605,14 @@ export class Engine {
           ? 'item binds no Android app: it needs an androidapp://<package> URI'
           : 'item binds no Android app (androidapp://<package>) and no web URI for a WebView',
       );
-    const field = req.kind === 'passkey' ? 'passkey' : 'password';
-    if (!meta.secretFields.includes(field)) throw new BlindfillError('NOT_FOUND', `item has no ${field}`);
+    if (req.kind === 'totp') {
+      if (!meta.hasTotp) throw new BlindfillError('NOT_FOUND', 'item has no TOTP');
+      if (!this.backend.capabilities.has('TOTP'))
+        throw new BlindfillError('UNSUPPORTED', `${this.backend.id} cannot generate TOTP codes`);
+    } else {
+      const field = req.kind === 'passkey' ? 'passkey' : 'password';
+      if (!meta.secretFields.includes(field)) throw new BlindfillError('NOT_FOUND', `item has no ${field}`);
+    }
     const rpId = meta.readable['passkey.rpId'];
     let target = '';
     const refuse = (reason: string): never => {
@@ -1632,6 +1643,24 @@ export class Engine {
         if (p.web && req.kind === 'passkey') refuse('a web page or WebView asked for a passkey');
         const bind = phoneBinding(p, meta);
         if (!bind.ok) refuse(bind.reason);
+        if (req.kind === 'totp') {
+          const boxes = p.otpFields ?? 0;
+          if (boxes < 1) refuse('no one-time-code field on screen');
+          const code = await this.backend.totpCode(ref);
+          globalScrubber.register(code);
+          // one field takes the whole code; separate boxes take one digit each
+          if (boxes !== 1 && boxes !== code.length)
+            refuse('the one-time-code boxes do not match the code length');
+          audit({
+            event: 'fill',
+            backend: this.backend.id,
+            item: ref.id,
+            target,
+            fields: ['totp'],
+            outcome: 'offered',
+          });
+          return { totp: code };
+        }
         if (req.kind !== 'passkey') {
           const n = p.passwords ?? 0;
           // Credential Manager password requests (cm) carry no form: nothing to check
@@ -1715,7 +1744,7 @@ export class Engine {
       ...(req.kind === 'password-new' ? { registration_outcome: 'unknown' } : {}),
       note:
         answered && req.kind !== 'passkey'
-          ? `the phone shows a "blindfill: <item>" suggestion; selecting it fills the fields${req.kind === 'password-new' ? ' (the same password into the password and confirmation); submitting is up to the caller, and only the app can tell whether the account was created' : ''}`
+          ? `the phone shows a "blindfill: <item>" suggestion; selecting it fills the fields${req.kind === 'password-new' ? ' (the same password into the password and confirmation); submitting is up to the caller, and only the app can tell whether the account was created' : req.kind === 'totp' ? ' with the TOTP code computed when the phone asked; select it before the code rotates (30 s), else arm again' : ''}`
           : undefined,
     };
   }
