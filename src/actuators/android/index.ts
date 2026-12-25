@@ -39,7 +39,7 @@ export function companionApk(): string {
 
 /** What the companion reports. pkg and signer come from the system (AssistStructure / CallingAppInfo / PackageManager). */
 export interface PhoneRequest {
-  kind: 'password' | 'password-new' | 'passkey' | 'passkey-create';
+  kind: 'password' | 'password-new' | 'totp' | 'passkey' | 'passkey-create';
   pkg: string;
   /** SHA-256 of the app's single signing certificate, hex; null when it has several */
   signer: string | null;
@@ -47,6 +47,8 @@ export interface PhoneRequest {
   web: boolean;
   passwords?: number;
   newPassword?: boolean;
+  /** totp: one-time-code boxes on screen (1 = one field for the whole code) */
+  otpFields?: number;
   rpId?: string;
   clientDataHash?: string;
   /** password: asked through Credential Manager (GetPasswordOption), so there is no form to describe */
@@ -62,7 +64,7 @@ export interface PhoneRequest {
 
 export interface ArmOptions {
   serial: string;
-  mode: 'password' | 'password-new' | 'passkey' | 'passkey-create';
+  mode: 'password' | 'password-new' | 'totp' | 'passkey' | 'passkey-create';
   /** display labels for the phone's suggestion; not secret */
   item: string;
   user?: string;

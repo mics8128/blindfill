@@ -318,11 +318,11 @@ export function buildServer(): McpServer {
   server.registerTool(
     'android_offer',
     {
-      description: `Arm the blindfill companion APK on an adb-attached phone for one fill. kind=password: the app on screen gets a "blindfill: <item>" autofill suggestion (or Credential Manager password entry); kind=password-new: the same into a sign-up form (password and confirmation; the caller submits); kind=passkey: the app's passkey request gets a blindfill entry. The phone reports the requesting app's package and signer; the item must bind the package (androidapp:// URI; a blindfill.signers pin is checked when present), or for a WebView the https domain it shows, or nothing is sent. Waits up to timeout_s for the phone. ${CONTRACT}`,
+      description: `Arm the blindfill companion APK on an adb-attached phone for one fill. kind=password: the app on screen gets a "blindfill: <item>" autofill suggestion (or Credential Manager password entry); kind=password-new: the same into a sign-up form (password and confirmation; the caller submits); kind=totp: the current TOTP code into the app's one-time-code field (item needs a TOTP seed, no password needed); kind=passkey: the app's passkey request gets a blindfill entry. The phone reports the requesting app's package and signer; the item must bind the package (androidapp:// URI; a blindfill.signers pin is checked when present), or for a WebView the https domain it shows, or nothing is sent. Waits up to timeout_s for the phone. ${CONTRACT}`,
       inputSchema: {
         ...itemSel,
         serial: z.string().describe('adb device serial'),
-        kind: z.enum(['password', 'password-new', 'passkey']),
+        kind: z.enum(['password', 'password-new', 'totp', 'passkey']),
         timeout_s: z.number().int().min(5).max(300).optional(),
       },
     },
